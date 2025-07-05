@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/SplashScreen.unity
+    guid: fd9c360d90cb04c4d996ddb4f219f973
+  - enabled: 1
+    path: Assets/Scenes/MainMenu.unity
+    guid: 85b0f2a249647e540b391e67b3354ace
+  - enabled: 1
+    path: Assets/Scenes/Instructions.unity
+    guid: 80dd4880c96fa3f468b18a3a6c499f5e
+  - enabled: 1
+    path: Assets/Scenes/MainScene.unity
+    guid: 8c9cfa26abfee488c85f1582747f6a02
+  - enabled: 1
+    path: Assets/Scenes/Credits.unity
+    guid: c393dd86ba490b948bc253e751479148
+  m_configObjects:
+    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
+  m_UseUCBPForAssetBundles: 0
