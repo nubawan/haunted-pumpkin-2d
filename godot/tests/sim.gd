@@ -13,7 +13,7 @@ func _ready() -> void:
 		while g.state != "over" and t < 900.0:
 			g.step(1.0 / 20.0)
 			t += 1.0 / 20.0
-		print("run %d: wave %d, %.1f min, score %d, coins %d, stats %s" % [run, g.wave, t / 60.0, g.score, g.coins_total, g.stats])
+		print("run %d: wave %d, %.1f min, score %d, coins %d, hits %s" % [run, g.wave, t / 60.0, g.score, g.coins_total, g.hits])
 		g.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Save.path))
 	get_tree().quit()

@@ -18,7 +18,7 @@ Godot **4.8-stable**, GDScript, GL Compatibility renderer, 1280x720 viewport (`c
 Commands (run from `godot/`, `G` = the Godot exe):
 - Tests: `"$G" --headless --path . res://tests/tests.tscn` (prints `passed N, failed M`; exit 1 on any failure; a test that crashes counts as failed).
 - Balance sim: `"$G" --headless --path . res://tests/sim.tscn` (autoplay bot runs, prints wave/time/score/coins per run).
-- Screenshot: `"$G" --path . res://tests/shot.tscn -- scene=res://scenes/game.tscn wait=3 out=C:/path/x.png [autoplay] [click=x,y] [w=1600 h=720]` (not headless).
+- Screenshot: `"$G" --path . res://tests/shot.tscn -- scene=res://scenes/game.tscn wait=3 out=C:/path/x.png [--autoplay] [click=x,y] [w=1600 h=720]` (not headless).
 - Web export: `"$G" --headless --path . --export-release "Web" ../build/web/index.html`. Single-threaded build, so no COOP/COEP headers are needed. Serve `build/web/` over HTTP to test (`python -m http.server`).
 - Play with the bot: run the game with user arg `-- --autoplay`.
 

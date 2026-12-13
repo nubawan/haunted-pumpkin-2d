@@ -1,6 +1,6 @@
 extends Node
 ## Screenshot helper (needs a real window, not --headless):
-## godot --path . res://tests/shot.tscn -- scene=res://scenes/game.tscn wait=6 out=C:/x.png [autoplay] [w=1280 h=720]
+## godot --path . res://tests/shot.tscn -- scene=res://scenes/game.tscn wait=6 out=C:/x.png [--autoplay] [w=1280 h=720]
 
 func _ready() -> void:
 	var a := {}

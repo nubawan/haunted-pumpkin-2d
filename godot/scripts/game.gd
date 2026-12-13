@@ -1,5 +1,5 @@
 extends Node2D
-## The run: waves, auto-firing pumpkin, monsters, HUD, upgrade cards, pause and game over.
+## The run: waves, aimed shooting, jumping, monsters, coin pickups, HUD, upgrade cards, pause and game over.
 ## Everything moves in step(delta) so tests can drive it with fixed time steps.
 
 const PLAYER_R := 34.0
@@ -7,6 +7,12 @@ const PLAYER_H := 92.0
 const SEED_SPEED := 680.0
 const ARROW_ZONE := 230.0
 const IFRAMES := 1.0
+const GRAVITY := 2600.0
+const JUMP_V := 1050.0
+const STOMP_V := 760.0
+const BOLT_SPEED := 240.0
+const COIN_LIFE := 5.0
+const PICKUP_R := 64.0
 
 var rng := RandomNumberGenerator.new()
 var view := Vector2(1280, 720)
@@ -20,11 +26,17 @@ var coins_total := 0     # banked during this run, for the game-over screen
 var state := "play"      # play | pick | paused | over
 var to_spawn: Array = []
 var spawn_timer := 0.0
-var fire_timer := 0.5
+var fire_timer := 0.0
+var player_vy := 0.0
+var aim_touches := {}    # touch index -> screen position while a finger aims
+var mouse_aim := false   # left mouse held
 var invuln := 0.0
 var touch_dirs := {}     # touch index -> -1 or 1 while a finger holds an arrow
 var enemies: Array = []
 var seeds: Array = []
+var bolts: Array = []    # ghost shots
+var pickups: Array = []  # coins on the ground
+var hits := {}           # what hurt the pumpkin this run, for balancing
 var offers: Array = []
 var shake := 0.0
 var t := 0.0
@@ -169,19 +181,23 @@ func step(delta: float) -> void:
 
 	var dir := _autoplay_dir() if autoplay else move_input()
 	player.position.x = clampf(player.position.x + dir * stats.speed * delta, 50.0, view.x - 50.0)
+	_step_jump(delta)
 	_animate_player(dir, delta)
 
 	fire_timer -= delta
-	if fire_timer <= 0.0:
-		var target := nearest_enemy()
-		if target:
-			_fire_at(target)
-			fire_timer = stats.fire_interval
+	var aim = _autoplay_aim() if autoplay else aim_point()
+	if fire_timer <= 0.0 and aim != null:
+		_fire_toward(aim)
+		fire_timer = stats.fire_interval
 
 	for s in seeds.duplicate():
 		if not s.step(delta) or not Rect2(Vector2(-100, -100), view + Vector2(200, 200)).has_point(s.position):
 			_remove_seed(s)
 			continue
+		for b in bolts.duplicate():
+			if s.position.distance_to(b.position) < 26.0:
+				_burst(b.position, Color("8fe36b"), 8)
+				_remove_node(bolts, b)
 		for e in enemies.duplicate():
 			if s.hit_ids.has(e.get_instance_id()) or s.position.distance_to(e.position) > e.radius + 10.0:
 				continue
@@ -195,9 +211,17 @@ func step(delta: float) -> void:
 	invuln -= delta
 	for e in enemies.duplicate():
 		e.step(delta, player.position, ground_y)
+		if e.wants_shot:
+			e.wants_shot = false
+			_spawn_bolt(e.position, player.position)
 		if e.position.distance_to(player.position) < e.radius + PLAYER_R:
+			if _is_stomp(e):
+				player_vy = -STOMP_V
+				_popup(e.position + Vector2(0, -e.half_h), "STOMP!")
+				damage_enemy(e, stats.damage * 2, Vector2.ZERO)
+				continue
 			if invuln <= 0.0:
-				hurt_player()
+				hurt_player(e.kind)
 				if state == "over":
 					return
 			if e.kind == "bat":
@@ -206,8 +230,66 @@ func step(delta: float) -> void:
 			else:
 				e.knock = Vector2(signf(e.position.x - player.position.x) * 380.0, 0.0)
 
+	for b in bolts.duplicate():
+		b.position += b.vel * delta
+		b.rotation += 6.0 * delta
+		b.life -= delta
+		if b.life <= 0.0:
+			_remove_node(bolts, b)
+		elif b.position.distance_to(player.position) < 16.0 + PLAYER_R and invuln <= 0.0:
+			_burst(b.position, Color("8fe36b"), 10)
+			_remove_node(bolts, b)
+			hurt_player("bolt")
+			if state == "over":
+				return
+
+	for c in pickups.duplicate():
+		c.step(delta, ground_y)
+		if c.position.distance_to(player.position) < PICKUP_R:
+			_collect(c)
+		elif c.life <= 0.0:
+			_remove_node(pickups, c)
+
 	if to_spawn.is_empty() and enemies.is_empty():
 		wave_cleared()
+
+
+## Where the player is aiming in world space, or null when nobody aims (then nothing fires).
+func aim_point() -> Variant:
+	var p = null
+	if mouse_aim:
+		p = get_viewport().get_mouse_position()
+	for v in aim_touches.values():
+		p = v
+	return null if p == null else p - stage.position
+
+
+func jump() -> void:
+	if state == "play" and _on_ground():
+		player_vy = -JUMP_V
+		psprite.scale = pscale * Vector2(0.8, 1.25)
+
+
+func _on_ground() -> bool:
+	return player.position.y >= ground_y - PLAYER_H / 2.0 - 0.5
+
+
+func _step_jump(delta: float) -> void:
+	var floor_y := ground_y - PLAYER_H / 2.0
+	if player_vy == 0.0 and _on_ground():
+		return
+	player_vy += GRAVITY * delta
+	player.position.y += player_vy * delta
+	if player.position.y >= floor_y:
+		player.position.y = floor_y
+		player_vy = 0.0
+		psprite.scale = pscale * Vector2(1.2, 0.82)
+
+
+## Falling onto a walker from above squashes it instead of hurting the pumpkin.
+func _is_stomp(e: Enemy) -> bool:
+	return (e.kind == "zombie" or e.kind == "boss") and player_vy > 0.0 \
+		and player.position.y < e.position.y - e.half_h * 0.4
 
 
 func move_input() -> float:
@@ -221,17 +303,39 @@ func move_input() -> float:
 	return clampf(d, -1.0, 1.0)
 
 
+## Demo/balance bot: dodges dives and bolts, jumps walkers, grabs safe coins, aims at the nearest monster.
 func _autoplay_dir() -> float:
+	var px := player.position.x
+	for e in enemies:
+		if e.kind == "bat" and (e.mode == "windup" or e.mode == "dive") and absf(e.position.x - px) < 260.0:
+			return _away_from(e.position.x)
+		if (e.kind == "zombie" or e.kind == "boss") and absf(e.position.x - px) < e.radius + 90.0:
+			jump()
+	for b in bolts:
+		if b.position.distance_to(player.position) < 200.0:
+			return _away_from(b.position.x + b.vel.x * 0.3)
 	var e := nearest_enemy()
+	if e and absf(e.position.x - px) < 200.0 and e.kind != "bat":
+		return _away_from(e.position.x)
+	for c in pickups:
+		if absf(c.position.x - px) > 20.0:
+			return signf(c.position.x - px)
 	if e == null:
-		return signf(view.x / 2.0 - player.position.x) if absf(view.x / 2.0 - player.position.x) > 40.0 else 0.0
-	var dx: float = e.position.x - player.position.x
-	if absf(dx) < 260.0:
-		var away := -signf(dx)
-		if (away < 0.0 and player.position.x < 120.0) or (away > 0.0 and player.position.x > view.x - 120.0):
-			away = -away  # cornered: run past it
-		return away
+		return signf(view.x / 2.0 - px) if absf(view.x / 2.0 - px) > 40.0 else 0.0
 	return 0.0
+
+
+func _away_from(x: float) -> float:
+	var away := -signf(x - player.position.x)
+	if (away < 0.0 and player.position.x < 120.0) or (away > 0.0 and player.position.x > view.x - 120.0):
+		away = -away  # cornered: jump over it
+		jump()
+	return away
+
+
+func _autoplay_aim() -> Variant:
+	var e := nearest_enemy()
+	return null if e == null else e.position
 
 
 func _animate_player(dir: float, delta: float) -> void:
@@ -298,6 +402,8 @@ func remove_enemy(e: Enemy) -> void:
 
 
 func wave_cleared() -> void:
+	for c in pickups.duplicate():
+		_collect(c)  # the wave is won: sweep up coins still on the ground
 	_bank_coins()
 	state = "pick"
 	pick_delay = 0.9
@@ -338,9 +444,11 @@ func nearest_enemy() -> Enemy:
 	return best
 
 
-func _fire_at(target: Enemy) -> void:
+func _fire_toward(target: Vector2) -> void:
 	var origin := player.position + Vector2(0, -12)
-	var base := (target.position - origin).normalized()
+	if target.distance_to(origin) < 1.0:
+		return
+	var base := (target - origin).normalized()
 	var n: int = stats.shots
 	for i in n:
 		fire_seed(origin, base.rotated((i - (n - 1) / 2.0) * 0.14))
@@ -357,8 +465,37 @@ func fire_seed(origin: Vector2, dir: Vector2) -> Seed:
 
 
 func _remove_seed(s: Seed) -> void:
-	seeds.erase(s)
-	s.queue_free()
+	_remove_node(seeds, s)
+
+
+func _remove_node(list: Array, n: Node) -> void:
+	list.erase(n)
+	n.queue_free()
+
+
+func _spawn_bolt(from: Vector2, at: Vector2) -> void:
+	var b := Bolt.new()
+	b.position = from
+	b.vel = (at - from).normalized() * BOLT_SPEED
+	world.add_child(b)
+	bolts.append(b)
+
+
+func _drop_coins(pos: Vector2, value: float) -> void:
+	var n := clampi(int(value), 1, 5)
+	for i in n:
+		var c := Coin.new()
+		c.position = pos
+		c.value = value / n
+		c.vel = Vector2(rng.randf_range(-140, 140), rng.randf_range(-420, -260))
+		world.add_child(c)
+		pickups.append(c)
+
+
+func _collect(c: Coin) -> void:
+	coins_run += c.value
+	_remove_node(pickups, c)
+	refresh_hud()
 
 
 func damage_enemy(e: Enemy, dmg: int, dir: Vector2) -> void:
@@ -374,7 +511,7 @@ func kill_enemy(e: Enemy, by_player: bool) -> void:
 	if by_player:
 		var d: Dictionary = Rules.ENEMY[e.kind]
 		score += d.score
-		coins_run += d.coins * stats.coin_mult
+		_drop_coins(e.position, d.coins * stats.coin_mult)
 		_popup(e.position + Vector2(0, -e.half_h), "+%d" % d.score)
 		refresh_hud()
 	var colors := {"zombie": Color("6aa84f"), "boss": Color("b04848"), "bat": Color("3b3352"), "ghost": Color("c9c9d8")}
@@ -384,17 +521,8 @@ func kill_enemy(e: Enemy, by_player: bool) -> void:
 	remove_enemy(e)
 
 
-func tap_at(screen_pos: Vector2) -> void:
-	if state != "play":
-		return
-	var p := screen_pos - stage.position
-	for e in enemies:
-		if p.distance_to(e.position) < e.radius + 24.0:
-			damage_enemy(e, 1, e.position - player.position)
-			return
-
-
-func hurt_player() -> void:
+func hurt_player(by := "") -> void:
+	hits[by] = hits.get(by, 0) + 1
 	stats.hp -= 1
 	invuln = IFRAMES
 	shake = 0.35
@@ -406,7 +534,7 @@ func hurt_player() -> void:
 
 func game_over() -> void:
 	state = "over"
-	touch_dirs.clear()
+	_release_input()
 	_bank_coins()
 	var best := Save.record_run(score, wave)
 	var tw := create_tween()
@@ -422,22 +550,29 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if ev.pressed:
 			arrows.visible = true
 			var z := touch_zone(ev.position)
-			if z != 0.0:
+			if z == 2.0:
+				jump()
+			elif z != 0.0:
 				touch_dirs[ev.index] = z
 			else:
-				tap_at(ev.position)
+				aim_touches[ev.index] = ev.position
 		else:
 			touch_dirs.erase(ev.index)
+			aim_touches.erase(ev.index)
 	elif ev is InputEventScreenDrag:
 		if touch_dirs.has(ev.index):
 			var z := touch_zone(ev.position)
-			if z != 0.0:
+			if z == -1.0 or z == 1.0:
 				touch_dirs[ev.index] = z
-	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		elif aim_touches.has(ev.index):
+			aim_touches[ev.index] = ev.position
+	elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
 		if ev.device != InputEvent.DEVICE_ID_EMULATION:  # touches already handled above
-			tap_at(ev.position)
+			mouse_aim = ev.pressed
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		match ev.keycode:
+			KEY_SPACE, KEY_W, KEY_UP:
+				jump()
 			KEY_ESCAPE, KEY_P:
 				if state == "play":
 					set_paused()
@@ -447,21 +582,30 @@ func _unhandled_input(ev: InputEvent) -> void:
 				pick(ev.keycode - KEY_1)
 
 
+## Bottom-left: left and right buttons (-1, 1). Bottom-right: jump (2). Anywhere else aims (0).
 func touch_zone(p: Vector2) -> float:
 	if p.y < view.y - ARROW_ZONE:
 		return 0.0
-	if p.x < ARROW_ZONE:
+	if p.x < 175.0:
 		return -1.0
-	if p.x > view.x - ARROW_ZONE:
+	if p.x < 340.0:
 		return 1.0
+	if p.x > view.x - 220.0:
+		return 2.0
 	return 0.0
+
+
+func _release_input() -> void:
+	touch_dirs.clear()
+	aim_touches.clear()
+	mouse_aim = false
 
 
 func _notification(what: int) -> void:
 	# A tab switch, call or notification shade never sends the touch release: drop held touches.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		touch_dirs.clear()
-		if state == "play":
+		_release_input()
+		if state == "play" and not autoplay:  # the bot keeps playing for recordings
 			set_paused()
 
 
@@ -573,7 +717,7 @@ func _show_pick() -> void:
 
 func set_paused() -> void:
 	state = "paused"
-	touch_dirs.clear()
+	_release_input()
 	var p := UI.panel(Vector2(460, 0))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 16)
@@ -622,14 +766,53 @@ func _to_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
-## On-screen arrows for touch play; drawn only, input is read in _unhandled_input.
+## On-screen buttons for touch play; drawn only, input is read in _unhandled_input.
 class Arrows extends Control:
 	func _draw() -> void:
+		var y := size.y - 110.0
+		_button(Vector2(95.0, y), Vector2.LEFT)
+		_button(Vector2(255.0, y), Vector2.RIGHT)
+		_button(Vector2(size.x - 115.0, y), Vector2.UP)
+
+	func _button(c: Vector2, d: Vector2) -> void:
 		var r := 62.0
-		var y := size.y - 120.0
-		for side in [-1.0, 1.0]:
-			var c := Vector2(120.0 if side < 0.0 else size.x - 120.0, y)
-			draw_circle(c, r, Color(0, 0, 0, 0.35))
-			draw_arc(c, r, 0.0, TAU, 48, Color(1, 0.6, 0.2, 0.6), 4.0)
-			var tip := c + Vector2(side * 26.0, 0)
-			draw_colored_polygon(PackedVector2Array([tip, c + Vector2(-side * 18.0, -24), c + Vector2(-side * 18.0, 24)]), Color(1, 0.85, 0.6, 0.85))
+		draw_circle(c, r, Color(0, 0, 0, 0.35))
+		draw_arc(c, r, 0.0, TAU, 48, Color(1, 0.6, 0.2, 0.6), 4.0)
+		var side := d.orthogonal()
+		draw_colored_polygon(PackedVector2Array([c + d * 26.0, c - d * 18.0 + side * 24.0, c - d * 18.0 - side * 24.0]), Color(1, 0.85, 0.6, 0.85))
+
+
+## A ghost's slow green orb. Shoot it down or get out of its way.
+class Bolt extends Node2D:
+	var vel := Vector2.ZERO
+	var life := 4.0
+
+	func _ready() -> void:
+		var sp := Sprite2D.new()
+		sp.texture = UI.tex(UI.ORB)
+		sp.scale = Vector2.ONE * 34.0 / (UI.ORB[1] as Rect2).size.y
+		sp.self_modulate = Color(0.55, 1.4, 0.55)
+		add_child(sp)
+
+
+## A coin dropped by a kill: it bounces, rests on the grass and fades after COIN_LIFE seconds.
+class Coin extends Node2D:
+	var vel := Vector2.ZERO
+	var value := 1.0
+	var life := COIN_LIFE
+
+	func step(delta: float, ground_y: float) -> void:
+		life -= delta
+		vel.y += GRAVITY * 0.5 * delta
+		position += vel * delta
+		if position.y > ground_y - 14.0:
+			position.y = ground_y - 14.0
+			vel = Vector2(vel.x * 0.5, -vel.y * 0.35) if absf(vel.y) > 60.0 else Vector2.ZERO
+		visible = life > 1.5 or fmod(life, 0.2) < 0.12
+		queue_redraw()
+
+	func _draw() -> void:
+		var r := 11.0 + sin(life * 6.0) * 1.0
+		draw_circle(Vector2.ZERO, r + 2.5, Color("7a4a00"))
+		draw_circle(Vector2.ZERO, r, UI.GOLD)
+		draw_circle(Vector2(-3, -3), r * 0.35, Color(1, 1, 0.85, 0.8))

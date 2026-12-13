@@ -139,7 +139,7 @@ func test_bat_contact_hurts_player() -> bool:
 	var hp: int = g.stats.hp
 	g.fire_timer = INF  # no shooting, so the bat reaches the pumpkin
 	g.spawn_enemy("bat", g.player.position + Vector2(120, -20))
-	run(g, 2.0)
+	run(g, 6.0)
 	check(g.stats.hp == hp - 1, "bat hit should cost 1 heart: %d -> %d" % [hp, g.stats.hp])
 	check(g.enemies.is_empty(), "bat bursts on contact")
 	await done(g)
@@ -173,7 +173,7 @@ func test_held_touch_keeps_moving() -> bool:
 
 func test_focus_loss_releases_touch_and_pauses() -> bool:
 	var g = make_game()
-	touch(g, Vector2(g.view.x - 80, g.view.y - 80), true)
+	touch(g, Vector2(250, g.view.y - 80), true)  # right button
 	g._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(g.state == "paused", "losing focus pauses")
 	g.resume()
@@ -195,27 +195,132 @@ func test_missed_seed_is_freed() -> bool:
 	return true
 
 
-func test_tap_twice_kills_zombie() -> bool:
+func test_idle_pumpkin_does_not_shoot() -> bool:
 	var g = make_game()
-	g.fire_timer = 999.0
-	var e = g.spawn_enemy("zombie", g.player.position + Vector2(400, 0))
+	var e = g.spawn_enemy("zombie", g.player.position + Vector2(500, 0))
 	e.speed = 0.0
-	g.step(DT)
-	var p: Vector2 = e.global_position
-	g.tap_at(p)
-	check(g.enemies.size() == 1, "one tap leaves wave-1 zombie alive")
-	g.tap_at(p)
-	check(g.enemies.is_empty() and g.score > 0, "second tap kills and scores")
+	run(g, 2.0)
+	check(g.seeds.is_empty() and g.enemies.size() == 1, "no aim, no shots: the player does the aiming")
 	await done(g)
 	return true
 
 
-func test_autofire_kills_without_input() -> bool:
+func test_held_aim_fires_toward_finger() -> bool:
 	var g = make_game()
-	var e = g.spawn_enemy("zombie", g.player.position + Vector2(500, 0))
+	var aim := Vector2(g.view.x / 2.0 + 300.0, 200.0)
+	touch(g, aim, true, 3)
+	run(g, 0.3)
+	check(g.seeds.size() >= 1, "holding a finger fires")
+	if not g.seeds.is_empty():
+		var want: Vector2 = (aim - g.seeds[0].position).normalized()
+		check(g.seeds[0].vel.normalized().dot(want) > 0.98, "seed flies at the finger")
+	touch(g, aim, false, 3)
+	run(g, 2.0)
+	check(g.seeds.is_empty(), "release stops firing")
+	await done(g)
+	return true
+
+
+func test_aiming_at_zombie_kills_it() -> bool:
+	var g = make_game()
+	var e = g.spawn_enemy("zombie", g.player.position + Vector2(400, 0))
 	e.speed = 0.0
+	g.step(DT)
+	touch(g, e.position, true, 2)
 	run(g, 3.0)
-	check(g.enemies.is_empty(), "pumpkin shoots the nearest monster by itself")
+	check(g.enemies.is_empty() and g.score > 0, "aimed seeds kill and score")
+	await done(g)
+	return true
+
+
+func walk_into_zombie(do_jump: bool) -> int:
+	var g = make_game()
+	var hp: int = g.stats.hp
+	var e = g.spawn_enemy("zombie", g.player.position + Vector2(130, 0))
+	e.speed = 0.0
+	g.step(DT)
+	if do_jump:
+		g.jump()
+	g.touch_dirs[9] = 1.0
+	run(g, 0.75)
+	var lost: int = hp - g.stats.hp
+	await done(g)
+	return lost
+
+
+func test_jump_clears_zombie() -> bool:
+	check(await walk_into_zombie(false) == 1, "control: running into a zombie hurts")
+	check(await walk_into_zombie(true) == 0, "jumping over it does not")
+	return true
+
+
+func test_stomp_damages_and_bounces() -> bool:
+	var g = make_game()
+	var hp: int = g.stats.hp
+	var e = g.spawn_enemy("zombie", Vector2(g.player.position.x, g.ground_y - 60.0))
+	e.speed = 0.0
+	g.player.position.y = e.position.y - 95.0  # start in the air, so the zombie never sits on the pumpkin
+	g.player_vy = 400.0
+	for i in 10:
+		g.step(DT)
+	check(g.enemies.is_empty(), "landing on a wave-1 zombie kills it")
+	check(g.stats.hp == hp, "stomping does not hurt")
+	check(g.player_vy < 0.0, "pumpkin bounces up off the stomp")
+	await done(g)
+	return true
+
+
+func bat_dive_hits(dodge: bool) -> int:
+	var g = make_game()
+	var hp: int = g.stats.hp
+	var b = g.spawn_enemy("bat", g.player.position + Vector2(200, -300))
+	var waited := 0.0
+	while b.mode != "dive" and waited < 6.0:
+		g.step(DT)
+		waited += DT
+	if dodge:
+		g.touch_dirs[9] = -1.0
+	run(g, 1.5)
+	var lost: int = hp - g.stats.hp
+	await done(g)
+	return lost
+
+
+func test_bat_dive_can_be_dodged() -> bool:
+	check(await bat_dive_hits(false) == 1, "control: standing still under a dive hurts")
+	check(await bat_dive_hits(true) == 0, "running after the dive starts dodges it")
+	return true
+
+
+func test_ghost_shoots_bolts() -> bool:
+	var g = make_game()
+	var hp: int = g.stats.hp
+	var gh = g.spawn_enemy("ghost", g.player.position + Vector2(380, -120))
+	gh.speed = 0.0
+	var seen := false
+	for i in int(5.0 / DT):
+		g.step(DT)
+		seen = seen or not g.bolts.is_empty()
+	check(seen, "ghost fires a bolt")
+	check(g.stats.hp < hp, "a bolt that reaches the pumpkin hurts")
+	await done(g)
+	return true
+
+
+func test_coins_drop_and_must_be_picked_up() -> bool:
+	var g = make_game()
+	var e = g.spawn_enemy("zombie", g.player.position + Vector2(300, 0))
+	g.kill_enemy(e, true)
+	check(g.coins_run == 0.0 and g.pickups.size() == 1, "kill drops a coin instead of paying at once")
+	g.touch_dirs[9] = 1.0
+	run(g, 1.5)
+	check(g.coins_run > 0.0 and g.pickups.is_empty(), "walking over the coin collects it")
+	g.touch_dirs.clear()
+	var e2 = g.spawn_enemy("zombie", g.player.position + Vector2(-400, 0))
+	var c0: float = g.coins_run
+	g.kill_enemy(e2, true)
+	run(g, 7.0)
+	check(g.pickups.is_empty() and g.coins_run == c0, "an ignored coin fades away")
 	await done(g)
 	return true
 

@@ -1,7 +1,7 @@
 extends Control
 ## Main menu with Play, Upgrades shop, How to play, Credits.
 
-const HELP := "Move:  A / D  or  arrow keys\nTouch:  hold the arrows in the bottom corners\n\nYour pumpkin shoots the nearest monster by itself.\nTap or click monsters for extra hits.\nClear a wave, then pick an upgrade.\nSpend coins on permanent upgrades between runs."
+const HELP := "Move:  A / D     Jump:  Space / W\nAim and shoot:  hold the mouse or a finger where you want seeds to fly\nTouch:  arrows bottom-left, jump bottom-right\n\nJump over zombies, or land on them to STOMP.\nBats shiver, then dive: step aside.  Shoot or dodge ghost orbs.\nGrab dropped coins before they fade, and spend them on upgrades."
 const CREDITS := "HAUNTED PUMPKIN\n\nDeveloper: Zayan Shahid\ngithub.com/nubawan\n\nSprites: generated with ChatGPT, designed using Ideogram AI\n\nSound effect: freesound_community on Pixabay\n\"Monster Attack\" by SJLeilani (freesound.org)\n\nMade with Godot Engine"
 
 var coin_label: Label
@@ -61,7 +61,7 @@ func _ready() -> void:
 	best_label.offset_bottom = -16
 	best_label.offset_right = 420
 	add_child(best_label)
-	var ver := UI.label("v0.2", 20, Color(1, 1, 1, 0.6))
+	var ver := UI.label("v0.3", 20, Color(1, 1, 1, 0.6))
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.offset_left = -80
 	ver.offset_top = -44

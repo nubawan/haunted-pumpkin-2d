@@ -14,6 +14,11 @@ var half_h := 0.0
 var t := 0.0
 var flash := 0.0
 var faces_left := true
+var mode := "hover"      # bat: hover -> windup -> dive -> rise -> hover
+var mode_t := 1.5        # time left in the current bat mode
+var dive_vel := Vector2.ZERO
+var shot_t := 1.6        # ghost: time to next bolt
+var wants_shot := false  # ghost: game.gd spawns the bolt and clears this
 
 
 func setup(k: String, wave: int, speed_mult: float) -> Enemy:
@@ -59,21 +64,56 @@ func step(delta: float, target: Vector2, ground_y: float) -> void:
 			sprite.rotation = sin(t * 7.0) * 0.07
 			sprite.position.y = -absf(sin(t * 7.0)) * 4.0
 		"bat":
-			var to := target + Vector2(0, -10) - position
-			if to.length() > 1.0:
-				position += to.normalized() * speed * delta
-			position.y += sin(t * 6.0) * 40.0 * delta
-			sprite.scale = Vector2(base_scale.x, base_scale.y * (0.7 + 0.3 * absf(sin(t * 16.0))))
+			_step_bat(delta, target, ground_y)
 		"ghost":
-			position.x += dir_x * speed * delta
-			var hover := target.y - 40.0 + sin(t * 2.2) * 70.0
+			# Keeps its distance and lobs bolts, so standing still is never safe.
+			var gap := absf(target.x - position.x)
+			if gap > 340.0:
+				position.x += dir_x * speed * delta
+			elif gap < 240.0:
+				position.x -= dir_x * speed * 0.6 * delta
+			var hover := target.y - 140.0 + sin(t * 2.2) * 50.0
 			position.y = move_toward(position.y, hover, 90.0 * delta)
 			sprite.self_modulate.a = 0.6 + 0.3 * sin(t * 3.0)
+			shot_t -= delta
+			if shot_t <= 0.0:
+				shot_t = 2.8
+				wants_shot = true
 	if dir_x != 0.0:
 		sprite.flip_h = (dir_x > 0.0) == faces_left
 	if flash > 0.0:
 		flash -= delta
 		modulate = Color(2.2, 2.2, 2.2) if flash > 0.0 else Color.WHITE
+
+
+func _step_bat(delta: float, target: Vector2, ground_y: float) -> void:
+	mode_t -= delta
+	match mode:
+		"hover", "rise":
+			# Circles above the pumpkin, slightly off to one side.
+			var spot := Vector2(target.x + sin(t * 1.3) * 140.0, ground_y - 300.0 + sin(t * 6.0) * 12.0)
+			var to := spot - position
+			if to.length() > 1.0:
+				position += to.normalized() * minf(speed * 1.4 * delta, to.length())
+			if mode_t <= 0.0 and to.length() < 120.0:
+				mode = "windup"
+				mode_t = 0.55
+		"windup":
+			# Shivers in place: the warning before the dive.
+			sprite.position = Vector2(randf_range(-4, 4), randf_range(-4, 4))
+			if mode_t <= 0.0:
+				sprite.position = Vector2.ZERO
+				mode = "dive"
+				dive_vel = (target - position).normalized() * maxf(speed * 3.2, 380.0)
+		"dive":
+			# Locked on where the pumpkin was: moving away dodges it.
+			position += dive_vel * delta
+			if position.y > ground_y - 25.0 or mode_t < -1.5:
+				mode = "rise"
+				mode_t = randf_range(1.2, 2.0)
+	sprite.self_modulate = Color(1.6, 0.6, 0.6) if mode == "windup" else Color.WHITE
+	var flap := 26.0 if mode == "dive" else 16.0
+	sprite.scale = Vector2(base_scale.x, base_scale.y * (0.7 + 0.3 * absf(sin(t * flap))))
 
 
 ## Returns true when this hit kills it.
