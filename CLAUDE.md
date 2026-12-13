@@ -9,6 +9,27 @@ Haunted Pumpkin 2D: a small Unity 2D wave-survival shooter. The player pumpkin m
 - Unity **6000.0.46f1** (see `ProjectSettings/ProjectVersion.txt`), URP 2D, TextMeshPro for UI.
 - All game code is in `Assets/Scripts/` (plain MonoBehaviours, no namespaces, no asmdefs).
 - `Gameplay ss/` holds screenshots; `Assets.rar` is an archived copy of Assets, not used by the build.
+- **Active development moved to the Godot port in `godot/`** (no Unity license on this machine). See "Godot port" below; the Unity sections describe the original project only.
+
+## Godot port (`godot/`)
+
+Godot **4.8-stable**, GDScript, GL Compatibility renderer, 1280x720 viewport (`canvas_items` + `expand`). Godot is installed self-contained at `D:\Godot` (exe `D:\Godot\Godot_v4.8-stable_win64_console.exe`, export templates under `D:\Godot\editor_data\export_templates\4.8.stable\`).
+
+Commands (run from `godot/`, `G` = the Godot exe):
+- Tests: `"$G" --headless --path . res://tests/tests.tscn` (prints `passed N, failed M`; exit 1 on any failure; a test that crashes counts as failed).
+- Balance sim: `"$G" --headless --path . res://tests/sim.tscn` (autoplay bot runs, prints wave/time/score/coins per run).
+- Screenshot: `"$G" --path . res://tests/shot.tscn -- scene=res://scenes/game.tscn wait=3 out=C:/path/x.png [autoplay] [click=x,y] [w=1600 h=720]` (not headless).
+- Web export: `"$G" --headless --path . --export-release "Web" ../build/web/index.html`. Single-threaded build, so no COOP/COEP headers are needed. Serve `build/web/` over HTTP to test (`python -m http.server`).
+- Play with the bot: run the game with user arg `-- --autoplay`.
+
+Architecture:
+- Scenes are a root node + script; all nodes and UI are built in code. Flow: `splash.tscn` → `menu.tscn` → `game.tscn`.
+- Autoloads: `Save` (`user://save.cfg`: coins, best score/wave, shop levels, mute; corrupt file falls back to defaults) and `Music` (bgm loop + shoot sfx, mute on bus 0).
+- `scripts/rules.gd` (`Rules`): all tuning in one place: enemy stats, `wave_plan(n)`, `enemy_hp`, upgrades + caps, shop costs, `base_stats(shop)`. Balance changes go here; re-run the sim after.
+- `scripts/game.gd`: state machine `play | pick | paused | over`. All gameplay runs in `step(delta)` so tests drive it frame by frame. Collision is manual distance checks. Every enemy removal must go through `kill_enemy`/`remove_enemy` or the wave never clears.
+- Loop: wave spawns from a queue → player auto-fires at nearest enemy (tap/click also deals 1 damage) → wave clear banks coins and offers 3 upgrade cards → game over banks coins and records best. Coins buy permanent upgrades in the menu shop.
+- `scripts/ui.gd` (`UI`): colors, sprite regions inside `assets/spritesheet.png` etc., and widget helpers. `enemy.gd`, `seed.gd`: per-entity motion and drawing.
+- Input: A/D/arrows, on-screen arrows in the bottom corners for touch, Esc/P pause, 1/2/3 pick a card. Focus loss/app pause releases touches and pauses.
 
 ## Build / run / test
 
